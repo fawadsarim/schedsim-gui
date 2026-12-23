@@ -19,6 +19,7 @@ vgcore.*
 /reports/*.json
 /reports/*.csv
 /reports/*.png
+/reports/REPORT.md
 !/reports/mixed-gantt.png
 
 # Editor / OS junk

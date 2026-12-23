@@ -15,6 +15,7 @@ for image in cpu_bound-gantt.png io_bound-gantt.png mixed-gantt.png \
              rr-study.png mlfq-study.png; do
     test -s "$out_dir/$image"
 done
-grep -q 'Selected quantum:' docs/REPORT.md
-grep -q 'Selected configuration:' docs/REPORT.md
+grep -q 'Selected quantum:' "$out_dir/REPORT.md"
+grep -q 'Selected configuration:' "$out_dir/REPORT.md"
+grep -Fq '](cpu_bound-gantt.png)' "$out_dir/REPORT.md"
 printf '[PASS] report outputs: RR=60, MLFQ=12, comparison=27, starvation=32 data rows; 8 PNGs\n'

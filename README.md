@@ -10,7 +10,7 @@ CLI and renders the engine's JSON results with shared Cairo charts.
 ## Requirements
 
 Developed on Ubuntu 22.04 under WSL and targeted at Ubuntu 24.04. Install the
-documented dependencies:
+required dependencies:
 
 ```sh
 sudo apt update
@@ -27,8 +27,9 @@ make report
 ./schedsim-gui
 ```
 
-`make report` regenerates `docs/REPORT.md` and the CSV/JSON/PNG artifacts in
-`reports/` from the committed workloads. `make asan` and `make tsan` build the
+`make report` regenerates `reports/REPORT.md` and the CSV/JSON/PNG artifacts in
+`reports/` from the committed workloads. These generated artifacts are ignored
+by Git and can be recreated any time. `make asan` and `make tsan` build the
 sanitizer variants. The GUI has a built-in `--smoke-test` option that opens the
 window, runs the hand-calculation sample through the real CLI asynchronously,
 parses the JSON, and exits; it is useful for CI/WSLg startup checks.
@@ -64,8 +65,6 @@ its source line number.
 
 ## Five-minute demo
 
-Run `bash scripts/demo.sh`, or follow the steps in
-[`docs/DEMO.md`](docs/DEMO.md). Architecture, IPC, JSON, and concurrency are
-explained in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Experiment tables,
-selection rules, and trade-offs are in [`docs/REPORT.md`](docs/REPORT.md).
-The hand-derived values are in [`docs/HAND_CALCULATION.md`](docs/HAND_CALCULATION.md).
+Run `bash scripts/demo.sh` for the five-minute walkthrough. The report generator
+includes the RR/MLFQ selection rule and derives all tables and charts from the
+committed workloads and simulation engine.
