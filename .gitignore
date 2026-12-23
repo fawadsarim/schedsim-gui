@@ -5,6 +5,7 @@
 /schedsim
 /worker
 /schedsim-gui
+/reportgen
 *.o
 *.d
 *.a
@@ -18,6 +19,7 @@ vgcore.*
 /reports/*.json
 /reports/*.csv
 /reports/*.png
+!/reports/mixed-gantt.png
 
 # Editor / OS junk
 .DS_Store
