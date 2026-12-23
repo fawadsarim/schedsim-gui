@@ -43,8 +43,30 @@ int main(void) {
         FcFini();
         return 1;
     }
+
+    cairo_surface_t *empty_surface =
+        cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 320, 140);
+    cairo_t *empty_cr = cairo_create(empty_surface);
+    SimBatch empty_batch = {0};
+    chart_draw_gantt(empty_cr, &empty_batch, 16.0, 0, 320.0, 140.0, false);
+    cairo_destroy(empty_cr);
+    cairo_surface_flush(empty_surface);
+    const unsigned char *empty_data = cairo_image_surface_get_data(empty_surface);
+    const int empty_stride = cairo_image_surface_get_stride(empty_surface);
+    const uint32_t empty_pixel =
+        ((const uint32_t *)(const void *)empty_data)[70 * empty_stride / 4 + 96];
+    cairo_surface_destroy(empty_surface);
+    if (((empty_pixel >> 16) & 0xffU) > 180U &&
+        ((empty_pixel >> 8) & 0xffU) < 100U) {
+        fprintf(stderr, "test_chart: empty timeline shows a stray cursor (pixel=0x%08x)\n",
+                empty_pixel);
+        cairo_debug_reset_static_data();
+        FcFini();
+        return 1;
+    }
+
     cairo_debug_reset_static_data();
     FcFini();
-    puts("test_chart: long timeline segment is visible at the right edge");
+    puts("test_chart: long segments render and empty timelines show no stray cursor");
     return 0;
 }

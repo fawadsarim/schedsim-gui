@@ -54,6 +54,30 @@ static double grid_color_component(bool dark) {
     return dark ? 0.30 : 0.84;
 }
 
+static void draw_centered_text(cairo_t *cr, double width, double baseline,
+                               const char *text, double size, bool bold,
+                               const double color[3]) {
+    cairo_select_font_face(cr, "sans-serif", CAIRO_FONT_SLANT_NORMAL,
+                           bold ? CAIRO_FONT_WEIGHT_BOLD : CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(cr, size);
+    cairo_text_extents_t extents;
+    cairo_text_extents(cr, text, &extents);
+    const double x = (width - extents.width) / 2.0 - extents.x_bearing;
+    draw_text(cr, x, baseline, text, size, false, bold, color);
+}
+
+static void draw_empty_state(cairo_t *cr, double width, double height,
+                             const char *title, const char *description, bool dark) {
+    const double title_color[3] = {
+        text_color_component(dark), text_color_component(dark), text_color_component(dark)
+    };
+    const double detail = dark ? 0.62 : 0.44;
+    const double detail_color[3] = {detail, detail, detail};
+    draw_centered_text(cr, width, height / 2.0 - 4.0, title, 15.0, true, title_color);
+    draw_centered_text(cr, width, height / 2.0 + 20.0, description, 11.0, false,
+                       detail_color);
+}
+
 static const char *gantt_algorithm_label(AlgId alg) {
     switch (alg) {
         case ALG_FCFS: return "FCFS";
@@ -115,6 +139,11 @@ static int tick_step(int32_t span) {
 void chart_draw_gantt(cairo_t *cr, const SimBatch *batch, double pixels_per_tick,
                       int32_t cursor_time, double width, double height, bool dark) {
     draw_background(cr, width, height, dark);
+    if (batch->count == 0) {
+        draw_empty_state(cr, width, height, "No schedule to display yet",
+                         "Run a simulation to see algorithm timelines here.", dark);
+        return;
+    }
     const double ink[3] = {
         text_color_component(dark), text_color_component(dark), text_color_component(dark)
     };
@@ -219,6 +248,11 @@ void chart_draw_gantt(cairo_t *cr, const SimBatch *batch, double pixels_per_tick
 void chart_draw_comparison(cairo_t *cr, const SimBatch *batch,
                            double width, double height, bool dark) {
     draw_background(cr, width, height, dark);
+    if (batch->count == 0) {
+        draw_empty_state(cr, width, height, "No results to compare yet",
+                         "Run a simulation to populate the comparison chart.", dark);
+        return;
+    }
     const double ink[3] = {
         text_color_component(dark), text_color_component(dark), text_color_component(dark)
     };
@@ -342,6 +376,11 @@ void chart_draw_process_states(cairo_t *cr, const Workload *workload,
                                const SimBatch *batch, double width,
                                double height, bool dark) {
     draw_background(cr, width, height, dark);
+    if (batch->count == 0 || workload->count == 0) {
+        draw_empty_state(cr, width, height, "No process timelines yet",
+                         "Run a simulation to inspect states and burst predictions.", dark);
+        return;
+    }
     const double ink[3] = {
         text_color_component(dark), text_color_component(dark), text_color_component(dark)
     };

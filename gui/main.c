@@ -46,7 +46,10 @@ typedef struct {
     GtkWidget *timeline_scale;
     GtkWidget *timeline_speed;
     GtkWidget *run_button;
+    GtkWidget *global_run_button;
+    GtkWidget *tuning_button;
     GtkWidget *tuning_status;
+    GtkWidget *tuning_empty_state;
     GtkWidget *tuning_picture;
     GtkWidget *tuning_mlfq_picture;
     GtkWidget *compare_grid;
@@ -121,6 +124,27 @@ static void set_status(AppState *app, const char *message, bool is_error) {
     } else {
         gtk_widget_remove_css_class(app->status, "error");
     }
+}
+
+static void set_run_buttons_sensitive(AppState *app, gboolean sensitive) {
+    if (app->run_button) gtk_widget_set_sensitive(app->run_button, sensitive);
+    if (app->global_run_button) gtk_widget_set_sensitive(app->global_run_button, sensitive);
+}
+
+static void set_tuning_status(AppState *app, const char *message, bool is_error) {
+    gtk_label_set_text(GTK_LABEL(app->tuning_status), message ? message : "");
+    if (is_error) {
+        gtk_widget_add_css_class(app->tuning_status, "error");
+    } else {
+        gtk_widget_remove_css_class(app->tuning_status, "error");
+    }
+}
+
+static void set_tuning_empty_state(AppState *app, const char *message) {
+    gtk_label_set_text(GTK_LABEL(app->tuning_empty_state), message);
+    gtk_widget_set_visible(app->tuning_empty_state, TRUE);
+    gtk_widget_set_visible(app->tuning_picture, FALSE);
+    gtk_widget_set_visible(app->tuning_mlfq_picture, FALSE);
 }
 
 static void install_app_styles(void) {
@@ -322,7 +346,6 @@ static GtkWidget *workload_entry(AppState *app, WorkloadRow *row, const char *va
     g_object_set_data(G_OBJECT(entry), "workload-row", row);
     g_object_set_data(G_OBJECT(entry), "workload-field", GINT_TO_POINTER(field));
     g_signal_connect(entry, "changed", G_CALLBACK(workload_entry_changed), app);
-    gtk_widget_set_hexpand(entry, field == 4);
     return entry;
 }
 
@@ -891,6 +914,17 @@ static void rebuild_compare_table(AppState *app) {
         gtk_grid_remove(GTK_GRID(app->compare_grid), child);
         child = next;
     }
+    if (app->batch.count == 0) {
+        GtkWidget *empty = gtk_label_new(
+            "Run a simulation to compare scheduling algorithms and metrics.");
+        gtk_label_set_wrap(GTK_LABEL(empty), TRUE);
+        gtk_widget_add_css_class(empty, "dim-label");
+        gtk_widget_set_margin_top(empty, 24);
+        gtk_widget_set_margin_bottom(empty, 24);
+        gtk_widget_set_halign(empty, GTK_ALIGN_CENTER);
+        gtk_grid_attach(GTK_GRID(app->compare_grid), empty, 0, 0, 7, 1);
+        return;
+    }
     const char *headings[] = {
         "Algorithm", "Avg waiting", "Avg turnaround", "Avg response",
         "Throughput", "CPU util %", "Max waiting"
@@ -1198,7 +1232,7 @@ static void on_simulation_finished(GObject *source, GAsyncResult *result, gpoint
                                                                   &stdout_text, &stderr_text,
                                                                   &error);
     app->running = false;
-    gtk_widget_set_sensitive(app->run_button, TRUE);
+    set_run_buttons_sensitive(app, TRUE);
     if (app->temporary_workload) {
         g_remove(app->temporary_workload);
         g_clear_pointer(&app->temporary_workload, g_free);
@@ -1395,7 +1429,7 @@ static void run_simulation(GtkButton *button, gpointer user_data) {
         return;
     }
     app->running = true;
-    gtk_widget_set_sensitive(app->run_button, FALSE);
+    set_run_buttons_sensitive(app, FALSE);
     set_status(app, "Running schedsim asynchronously...", false);
     g_subprocess_communicate_utf8_async(process, NULL, NULL, on_simulation_finished, app);
     g_ptr_array_unref(args);
@@ -1561,25 +1595,35 @@ static void tuning_finished(GObject *source, GAsyncResult *result, gpointer user
                                                                   &stdout_text, &stderr_text,
                                                                   &error);
     if (!communicated) {
-        gtk_label_set_text(GTK_LABEL(app->tuning_status), error->message);
+        set_tuning_status(app, error->message, TRUE);
+        set_tuning_empty_state(app, "Charts will appear here after a successful study run.");
         g_error_free(error);
     } else if (!g_subprocess_get_successful(G_SUBPROCESS(source))) {
-        gtk_label_set_text(GTK_LABEL(app->tuning_status),
-                           stderr_text && *stderr_text ? stderr_text : "Study generation failed.");
+        set_tuning_status(app,
+                          stderr_text && *stderr_text ? stderr_text : "Study generation failed.",
+                          TRUE);
+        set_tuning_empty_state(app, "Charts will appear here after a successful study run.");
     } else {
-        gtk_label_set_text(GTK_LABEL(app->tuning_status),
-                           stdout_text && *stdout_text ? stdout_text : "Study outputs written to reports/.");
+        set_tuning_status(app,
+                          stdout_text && *stdout_text ? stdout_text : "Study outputs written to reports/",
+                          FALSE);
         gchar *image = g_build_filename(app->app_dir, "reports", "rr-study.png", NULL);
         gchar *mlfq_image = g_build_filename(app->app_dir, "reports", "mlfq-study.png", NULL);
-        if (g_file_test(image, G_FILE_TEST_EXISTS)) {
+        if (g_file_test(image, G_FILE_TEST_EXISTS) &&
+            g_file_test(mlfq_image, G_FILE_TEST_EXISTS)) {
             gtk_picture_set_filename(GTK_PICTURE(app->tuning_picture), image);
-        }
-        if (g_file_test(mlfq_image, G_FILE_TEST_EXISTS)) {
             gtk_picture_set_filename(GTK_PICTURE(app->tuning_mlfq_picture), mlfq_image);
+            gtk_widget_set_visible(app->tuning_empty_state, FALSE);
+            gtk_widget_set_visible(app->tuning_picture, TRUE);
+            gtk_widget_set_visible(app->tuning_mlfq_picture, TRUE);
+        } else {
+            set_tuning_status(app, "Study completed, but its chart files were not created.", TRUE);
+            set_tuning_empty_state(app, "Charts are unavailable. Check the reports/ output directory.");
         }
         g_free(image);
         g_free(mlfq_image);
     }
+    gtk_widget_set_sensitive(app->tuning_button, TRUE);
     g_free(stdout_text);
     g_free(stderr_text);
 }
@@ -1596,10 +1640,13 @@ static void run_tuning_clicked(GtkButton *button, gpointer user_data) {
     GSubprocess *process = g_subprocess_launcher_spawnv(launcher, args, &error);
     g_object_unref(launcher);
     if (!process) {
-        gtk_label_set_text(GTK_LABEL(app->tuning_status), error->message);
+        set_tuning_status(app, error->message, TRUE);
         g_error_free(error);
+        set_tuning_empty_state(app, "Charts will appear here after a successful study run.");
     } else {
-        gtk_label_set_text(GTK_LABEL(app->tuning_status), "Running RR and MLFQ studies...");
+        gtk_widget_set_sensitive(app->tuning_button, FALSE);
+        set_tuning_status(app, "Running RR and MLFQ studies...", FALSE);
+        set_tuning_empty_state(app, "Calculating the RR and MLFQ comparisons...");
         g_subprocess_communicate_utf8_async(process, NULL, NULL, tuning_finished, app);
         g_object_unref(process);
     }
@@ -1712,7 +1759,6 @@ static GtkWidget *build_workload_page(AppState *app) {
     };
     GtkStringList *type_names = gtk_string_list_new(generator_types);
     app->generator_type = gtk_drop_down_new(G_LIST_MODEL(type_names), NULL);
-    g_object_unref(type_names);
     gtk_drop_down_set_selected(GTK_DROP_DOWN(app->generator_type), 2);
     app->generator_seed = gtk_spin_button_new_with_range(0, 4294967295.0, 1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(app->generator_seed), 3003);
@@ -1752,15 +1798,15 @@ static GtkWidget *build_setup_page(AppState *app) {
     gtk_widget_add_css_class(algorithm_title, "heading");
     gtk_box_append(GTK_BOX(algorithm_box), algorithm_title);
     static const char *const algorithm_help[ALG_COUNT] = {
-        "Arrival-order scheduling; the current CPU burst runs to completion.",
-        "Non-preemptive shortest predicted CPU burst.",
-        "Non-preemptive shortest actual burst (oracle).",
-        "Preemptive predicted remaining CPU burst.",
-        "Preemptive actual remaining burst (oracle).",
-        "Lower numeric priority first; aging can improve ready priority.",
-        "Preemptive priority scheduling with optional aging.",
-        "Rotate ready processes after the configured quantum.",
-        "Multiple feedback queues with configurable quanta and boosts."
+        "Arrival order; one burst runs to completion.",
+        "Shortest predicted burst; non-preemptive.",
+        "Shortest actual burst (oracle).",
+        "Predicted remaining time; preemptive.",
+        "Actual remaining time; preemptive oracle.",
+        "Lower number wins; aging can help.",
+        "Preemptive priority; aging can help.",
+        "Rotate ready jobs at each quantum.",
+        "Multilevel queues; demotion and boosts."
     };
     for (int i = 0; i < ALG_COUNT; i++) {
         GtkWidget *check = gtk_check_button_new_with_label(alg_id_name((AlgId)i));
@@ -1770,7 +1816,10 @@ static GtkWidget *build_setup_page(AppState *app) {
         GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         GtkWidget *description = gtk_label_new(algorithm_help[i]);
         gtk_label_set_xalign(GTK_LABEL(description), 0.0f);
-        gtk_label_set_wrap(GTK_LABEL(description), TRUE);
+        gtk_label_set_wrap(GTK_LABEL(description), FALSE);
+        gtk_label_set_ellipsize(GTK_LABEL(description), PANGO_ELLIPSIZE_END);
+        gtk_label_set_max_width_chars(GTK_LABEL(description), 38);
+        gtk_widget_set_hexpand(description, TRUE);
         gtk_widget_add_css_class(description, "dim-label");
         gtk_box_append(GTK_BOX(row), check);
         gtk_box_append(GTK_BOX(row), description);
@@ -1811,17 +1860,27 @@ static GtkWidget *build_setup_page(AppState *app) {
     gtk_widget_set_margin_bottom(settings, 18);
     GtkWidget *paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_paned_set_start_child(GTK_PANED(paned), settings);
-    GtkWidget *explanation = gtk_label_new(
-        "Predicted SJF/SRTF use tau_next = alpha * actual + (1 - alpha) * tau. "
-        "Oracle SJF/SRTF use actual remaining CPU burst and are labelled as oracle. "
-        "Lower priority numbers are more important.");
-    gtk_label_set_wrap(GTK_LABEL(explanation), TRUE);
-    gtk_label_set_xalign(GTK_LABEL(explanation), 0.0f);
-    gtk_widget_add_css_class(explanation, "dim-label");
-    add_surface_style(explanation);
-    gtk_widget_set_margin_start(explanation, 18);
-    gtk_widget_set_margin_end(explanation, 18);
-    gtk_paned_set_end_child(GTK_PANED(paned), explanation);
+    GtkWidget *guide = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
+    add_surface_style(guide);
+    GtkWidget *guide_title = gtk_label_new("How the settings affect a run");
+    gtk_label_set_xalign(GTK_LABEL(guide_title), 0.0f);
+    gtk_widget_add_css_class(guide_title, "heading");
+    gtk_box_append(GTK_BOX(guide), guide_title);
+    static const char *const setting_notes[] = {
+        "Context switches add overhead when the CPU changes processes; the first dispatch is free.",
+        "Predicted SJF/SRTF update tau with exponential averaging. Oracle variants use actual burst lengths.",
+        "Priority aging improves a waiting process by one level every configured interval, down to zero.",
+        "Round Robin's quantum counts useful CPU time and begins after the context switch.",
+        "MLFQ allotment accumulates across I/O; a boost returns ready processes to the top queue."
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(setting_notes); i++) {
+        GtkWidget *note = gtk_label_new(setting_notes[i]);
+        gtk_label_set_xalign(GTK_LABEL(note), 0.0f);
+        gtk_label_set_wrap(GTK_LABEL(note), TRUE);
+        gtk_widget_add_css_class(note, "dim-label");
+        gtk_box_append(GTK_BOX(guide), note);
+    }
+    gtk_paned_set_end_child(GTK_PANED(paned), guide);
     gtk_paned_set_position(GTK_PANED(paned), 550);
     gtk_box_append(GTK_BOX(page), make_scroll(paned));
     return page;
@@ -1900,6 +1959,9 @@ static GtkWidget *build_process_page(AppState *app) {
     gtk_box_append(GTK_BOX(content), app->process_area);
     GtkWidget *view = make_text_view(false, true);
     app->process_view = GTK_TEXT_VIEW(view);
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(app->process_view),
+                             "Run a simulation to view process metrics, state transitions, and burst predictions.",
+                             -1);
     gtk_widget_set_size_request(view, -1, 300);
     gtk_box_append(GTK_BOX(content), view);
     gtk_box_append(GTK_BOX(page), make_scroll(content));
@@ -1917,6 +1979,7 @@ static GtkWidget *build_compare_page(AppState *app) {
     gtk_widget_set_margin_start(grid, 16);
     gtk_widget_set_margin_end(grid, 16);
     app->compare_grid = grid;
+    rebuild_compare_table(app);
     gtk_box_append(GTK_BOX(page), make_scroll(grid));
     app->comparison_area = gtk_drawing_area_new();
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(app->comparison_area), draw_comparison, app, NULL);
@@ -1935,11 +1998,12 @@ static GtkWidget *build_tuning_page(AppState *app) {
     GtkWidget *button = gtk_button_new_with_label("Run RR and MLFQ studies");
     gtk_widget_add_css_class(button, "suggested-action");
     g_signal_connect(button, "clicked", G_CALLBACK(run_tuning_clicked), app);
+    app->tuning_button = button;
     gtk_widget_set_halign(button, GTK_ALIGN_START);
     gtk_widget_set_margin_start(button, 16);
     GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_box_append(GTK_BOX(actions), button);
-    app->tuning_status = gtk_label_new("Study outputs will be written to reports/.");
+    app->tuning_status = gtk_label_new("No tuning results yet.");
     gtk_label_set_xalign(GTK_LABEL(app->tuning_status), 0.0f);
     gtk_label_set_wrap(GTK_LABEL(app->tuning_status), TRUE);
     gtk_widget_set_margin_start(app->tuning_status, 16);
@@ -1950,10 +2014,19 @@ static GtkWidget *build_tuning_page(AppState *app) {
     app->tuning_mlfq_picture = gtk_picture_new();
     gtk_picture_set_can_shrink(GTK_PICTURE(app->tuning_picture), TRUE);
     gtk_picture_set_can_shrink(GTK_PICTURE(app->tuning_mlfq_picture), TRUE);
+    app->tuning_empty_state = gtk_label_new(
+        "Run the study to generate Round Robin and MLFQ tuning charts.");
+    gtk_label_set_wrap(GTK_LABEL(app->tuning_empty_state), TRUE);
+    gtk_widget_add_css_class(app->tuning_empty_state, "dim-label");
+    gtk_widget_set_size_request(app->tuning_empty_state, -1, 180);
+    gtk_widget_set_valign(app->tuning_empty_state, GTK_ALIGN_CENTER);
     GtkWidget *charts = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
     add_surface_style(charts);
+    gtk_box_append(GTK_BOX(charts), app->tuning_empty_state);
     gtk_box_append(GTK_BOX(charts), app->tuning_picture);
     gtk_box_append(GTK_BOX(charts), app->tuning_mlfq_picture);
+    gtk_widget_set_visible(app->tuning_picture, FALSE);
+    gtk_widget_set_visible(app->tuning_mlfq_picture, FALSE);
     gtk_box_append(GTK_BOX(page), make_scroll(charts));
     return page;
 }
@@ -2012,11 +2085,6 @@ static void on_activate(GtkApplication *application, gpointer user_data) {
     GtkWidget *save = gtk_button_new_with_label("Save");
     g_signal_connect(save, "clicked", G_CALLBACK(save_workload_clicked), app);
     adw_header_bar_pack_start(ADW_HEADER_BAR(header), save);
-    GtkWidget *run = gtk_button_new_with_label("Run");
-    gtk_widget_add_css_class(run, "suggested-action");
-    g_signal_connect(run, "clicked", G_CALLBACK(run_simulation), app);
-    app->run_button = run;
-    adw_header_bar_pack_end(ADW_HEADER_BAR(header), run);
     gtk_box_append(GTK_BOX(root), header);
 
     GtkWidget *content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
@@ -2051,12 +2119,21 @@ static void on_activate(GtkApplication *application, gpointer user_data) {
 
     app->status = gtk_label_new("Load a sample workload, edit it, then choose Setup > Run simulation.");
     gtk_label_set_xalign(GTK_LABEL(app->status), 0.0f);
-    gtk_widget_set_margin_start(app->status, 12);
-    gtk_widget_set_margin_end(app->status, 12);
-    gtk_widget_set_margin_top(app->status, 6);
-    gtk_widget_set_margin_bottom(app->status, 6);
-    gtk_widget_add_css_class(app->status, "status-strip");
-    gtk_box_append(GTK_BOX(root), app->status);
+    gtk_widget_set_hexpand(app->status, TRUE);
+    GtkWidget *status_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_set_margin_start(status_row, 12);
+    gtk_widget_set_margin_end(status_row, 12);
+    gtk_widget_set_margin_top(status_row, 6);
+    gtk_widget_set_margin_bottom(status_row, 6);
+    gtk_widget_add_css_class(status_row, "status-strip");
+    gtk_box_append(GTK_BOX(status_row), app->status);
+    GtkWidget *run = gtk_button_new_with_label("Run simulation");
+    gtk_widget_add_css_class(run, "suggested-action");
+    gtk_widget_set_tooltip_text(run, "Run the selected scheduling algorithms on this workload.");
+    g_signal_connect(run, "clicked", G_CALLBACK(run_simulation), app);
+    app->global_run_button = run;
+    gtk_box_append(GTK_BOX(status_row), run);
+    gtk_box_append(GTK_BOX(root), status_row);
 
     adw_application_window_set_content(ADW_APPLICATION_WINDOW(app->window), root);
     gchar *sample_path = g_build_filename(app->app_dir, "workloads", "hand_calc.txt", NULL);
