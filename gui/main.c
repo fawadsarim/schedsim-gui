@@ -45,7 +45,6 @@ typedef struct {
     GtkWidget *timeline_state;
     GtkWidget *timeline_scale;
     GtkWidget *timeline_speed;
-    GtkWidget *run_button;
     GtkWidget *global_run_button;
     GtkWidget *tuning_button;
     GtkWidget *tuning_status;
@@ -127,7 +126,6 @@ static void set_status(AppState *app, const char *message, bool is_error) {
 }
 
 static void set_run_buttons_sensitive(AppState *app, gboolean sensitive) {
-    if (app->run_button) gtk_widget_set_sensitive(app->run_button, sensitive);
     if (app->global_run_button) gtk_widget_set_sensitive(app->global_run_button, sensitive);
 }
 
@@ -1843,18 +1841,10 @@ static GtkWidget *build_setup_page(AppState *app) {
     gtk_grid_attach(GTK_GRID(grid), quanta_label, 0, 6, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), app->mlfq_quanta_entry, 1, 6, 1, 1);
 
-    GtkWidget *run = gtk_button_new_with_label("Run simulation");
-    gtk_widget_add_css_class(run, "suggested-action");
-    g_signal_connect(run, "clicked", G_CALLBACK(run_simulation), app);
-    app->run_button = run;
-    gtk_widget_set_halign(run, GTK_ALIGN_START);
-    gtk_widget_set_margin_top(run, 14);
-
     GtkWidget *settings = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
     add_surface_style(settings);
     gtk_box_append(GTK_BOX(settings), algorithm_box);
     gtk_box_append(GTK_BOX(settings), grid);
-    gtk_box_append(GTK_BOX(settings), run);
     gtk_widget_set_margin_start(settings, 18);
     gtk_widget_set_margin_end(settings, 18);
     gtk_widget_set_margin_bottom(settings, 18);
@@ -2088,6 +2078,7 @@ static void on_activate(GtkApplication *application, gpointer user_data) {
     gtk_box_append(GTK_BOX(root), header);
 
     GtkWidget *content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_vexpand(content, TRUE);
     app->stack = gtk_stack_new();
     gtk_stack_set_transition_type(GTK_STACK(app->stack), GTK_STACK_TRANSITION_TYPE_NONE);
     gtk_widget_set_vexpand(app->stack, TRUE);
