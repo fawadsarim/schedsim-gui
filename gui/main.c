@@ -123,6 +123,51 @@ static void set_status(AppState *app, const char *message, bool is_error) {
     }
 }
 
+static void install_app_styles(void) {
+    static const char *css =
+        ".navigation-sidebar {"
+        "  background-color: @sidebar_bg_color;"
+        "  padding: 10px 6px;"
+        "}"
+        ".navigation-sidebar row {"
+        "  border-radius: 8px;"
+        "  margin: 2px 4px;"
+        "}"
+        ".page-heading {"
+        "  padding: 18px 20px;"
+        "  background-color: @card_bg_color;"
+        "  border: 1px solid @borders;"
+        "  border-radius: 14px;"
+        "}"
+        ".page-heading .title-2 {"
+        "  font-weight: 700;"
+        "}"
+        ".surface-card {"
+        "  padding: 14px;"
+        "  background-color: @card_bg_color;"
+        "  border: 1px solid @borders;"
+        "  border-radius: 12px;"
+        "}"
+        ".status-strip {"
+        "  padding: 8px 12px;"
+        "  border-radius: 10px;"
+        "  background-color: @card_bg_color;"
+        "}"
+        ".status-strip.error {"
+        "  background-color: @error_bg_color;"
+        "}";
+    GtkCssProvider *provider = gtk_css_provider_new();
+    gtk_css_provider_load_from_data(provider, css, -1);
+    gtk_style_context_add_provider_for_display(
+        gdk_display_get_default(), GTK_STYLE_PROVIDER(provider),
+        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref(provider);
+}
+
+static void add_surface_style(GtkWidget *widget) {
+    gtk_widget_add_css_class(widget, "surface-card");
+}
+
 static WorkloadRow *workload_row_new(const char *pid, const char *arrival,
                                      const char *priority, const char *bursts) {
     WorkloadRow *row = g_new0(WorkloadRow, 1);
@@ -1586,6 +1631,7 @@ static GtkWidget *make_text_view(bool editable, bool monospace) {
 
 static GtkWidget *make_page_heading(const char *title, const char *subtitle) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_widget_add_css_class(box, "page-heading");
     GtkWidget *heading = gtk_label_new(title);
     gtk_label_set_xalign(GTK_LABEL(heading), 0.0f);
     gtk_widget_add_css_class(heading, "title-2");
@@ -1600,6 +1646,22 @@ static GtkWidget *make_page_heading(const char *title, const char *subtitle) {
     gtk_widget_set_margin_top(box, 14);
     gtk_widget_set_margin_bottom(box, 10);
     return box;
+}
+
+static GtkWidget *make_page_root(void) {
+    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(page, 12);
+    gtk_widget_set_margin_end(page, 12);
+    gtk_widget_set_margin_top(page, 8);
+    gtk_widget_set_margin_bottom(page, 8);
+    return page;
+}
+
+static void add_stack_page(GtkStack *stack, GtkWidget *child, const char *name,
+                           const char *title, const char *icon_name) {
+    gtk_stack_add_titled(stack, child, name, title);
+    GtkStackPage *page = gtk_stack_get_page(stack, child);
+    gtk_stack_page_set_icon_name(page, icon_name);
 }
 
 static void append_labeled_spin(GtkGrid *grid, int row, const char *label, const char *help,
@@ -1625,7 +1687,7 @@ static void add_export_button(GtkBox *box, const char *label, FileAction action,
 }
 
 static GtkWidget *build_workload_page(AppState *app) {
-    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *page = make_page_root();
     gtk_box_append(GTK_BOX(page), make_page_heading("Workload",
         "Edit process records in the table. CPU and I/O bursts alternate; errors are marked on the affected row."));
     GtkWidget *toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
@@ -1640,6 +1702,7 @@ static GtkWidget *build_workload_page(AppState *app) {
         g_signal_connect(button, "clicked", actions[i].callback, app);
         gtk_box_append(GTK_BOX(toolbar), button);
     }
+    add_surface_style(toolbar);
     gtk_widget_set_margin_start(toolbar, 16);
     gtk_widget_set_margin_end(toolbar, 16);
     gtk_box_append(GTK_BOX(page), toolbar);
@@ -1665,12 +1728,14 @@ static GtkWidget *build_workload_page(AppState *app) {
     gtk_box_append(GTK_BOX(generator_bar), gtk_label_new("Count"));
     gtk_box_append(GTK_BOX(generator_bar), app->generator_count);
     gtk_box_append(GTK_BOX(generator_bar), generate);
+    add_surface_style(generator_bar);
     gtk_widget_set_margin_start(generator_bar, 16);
     gtk_widget_set_margin_end(generator_bar, 16);
     gtk_box_append(GTK_BOX(page), generator_bar);
     app->workload_grid = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(app->workload_grid), 10);
     gtk_grid_set_row_spacing(GTK_GRID(app->workload_grid), 5);
+    add_surface_style(app->workload_grid);
     gtk_widget_set_margin_start(app->workload_grid, 16);
     gtk_widget_set_margin_end(app->workload_grid, 16);
     gtk_box_append(GTK_BOX(page), make_scroll(app->workload_grid));
@@ -1678,7 +1743,7 @@ static GtkWidget *build_workload_page(AppState *app) {
 }
 
 static GtkWidget *build_setup_page(AppState *app) {
-    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *page = make_page_root();
     gtk_box_append(GTK_BOX(page), make_page_heading("Setup",
         "Choose algorithms and settings. Each selected algorithm runs from the same validated workload."));
     GtkWidget *algorithm_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
@@ -1737,6 +1802,7 @@ static GtkWidget *build_setup_page(AppState *app) {
     gtk_widget_set_margin_top(run, 14);
 
     GtkWidget *settings = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
+    add_surface_style(settings);
     gtk_box_append(GTK_BOX(settings), algorithm_box);
     gtk_box_append(GTK_BOX(settings), grid);
     gtk_box_append(GTK_BOX(settings), run);
@@ -1752,6 +1818,7 @@ static GtkWidget *build_setup_page(AppState *app) {
     gtk_label_set_wrap(GTK_LABEL(explanation), TRUE);
     gtk_label_set_xalign(GTK_LABEL(explanation), 0.0f);
     gtk_widget_add_css_class(explanation, "dim-label");
+    add_surface_style(explanation);
     gtk_widget_set_margin_start(explanation, 18);
     gtk_widget_set_margin_end(explanation, 18);
     gtk_paned_set_end_child(GTK_PANED(paned), explanation);
@@ -1761,7 +1828,7 @@ static GtkWidget *build_setup_page(AppState *app) {
 }
 
 static GtkWidget *build_timeline_page(AppState *app) {
-    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *page = make_page_root();
     gtk_box_append(GTK_BOX(page), make_page_heading("Timeline",
         "All algorithms share one time axis. CPU blocks identify PIDs; hatched blocks are context switches and outlined blocks are idle time."));
     GtkWidget *controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
@@ -1796,6 +1863,7 @@ static GtkWidget *build_timeline_page(AppState *app) {
     GtkWidget *fit = gtk_button_new_with_label("Fit");
     g_signal_connect(fit, "clicked", G_CALLBACK(fit_timeline_clicked), app);
     gtk_box_append(GTK_BOX(controls), fit);
+    add_surface_style(controls);
     gtk_widget_set_margin_start(controls, 16);
     gtk_widget_set_margin_end(controls, 16);
     gtk_box_append(GTK_BOX(page), controls);
@@ -1803,6 +1871,7 @@ static GtkWidget *build_timeline_page(AppState *app) {
     gtk_label_set_xalign(GTK_LABEL(app->timeline_state), 0.0f);
     gtk_label_set_wrap(GTK_LABEL(app->timeline_state), TRUE);
     gtk_widget_add_css_class(app->timeline_state, "monospace");
+    gtk_widget_add_css_class(app->timeline_state, "status-strip");
     gtk_widget_set_margin_start(app->timeline_state, 16);
     gtk_widget_set_margin_end(app->timeline_state, 16);
     gtk_box_append(GTK_BOX(page), app->timeline_state);
@@ -1818,10 +1887,11 @@ static GtkWidget *build_timeline_page(AppState *app) {
 }
 
 static GtkWidget *build_process_page(AppState *app) {
-    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *page = make_page_root();
     gtk_box_append(GTK_BOX(page), make_page_heading("Processes",
         "Per-process turnaround, waiting, response, context-switch entries, state transitions, and predicted versus actual CPU bursts."));
     GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    add_surface_style(content);
     app->process_area = gtk_drawing_area_new();
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(app->process_area),
                                    draw_process_states, app, NULL);
@@ -1837,10 +1907,11 @@ static GtkWidget *build_process_page(AppState *app) {
 }
 
 static GtkWidget *build_compare_page(AppState *app) {
-    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *page = make_page_root();
     gtk_box_append(GTK_BOX(page), make_page_heading("Compare",
         "Click any metric heading to sort. An asterisk marks the best value in each column."));
     GtkWidget *grid = gtk_grid_new();
+    add_surface_style(grid);
     gtk_grid_set_column_spacing(GTK_GRID(grid), 16);
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
     gtk_widget_set_margin_start(grid, 16);
@@ -1851,13 +1922,14 @@ static GtkWidget *build_compare_page(AppState *app) {
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(app->comparison_area), draw_comparison, app, NULL);
     gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(app->comparison_area), 900);
     gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(app->comparison_area), 340);
+    add_surface_style(app->comparison_area);
     gtk_widget_set_vexpand(app->comparison_area, FALSE);
     gtk_box_append(GTK_BOX(page), app->comparison_area);
     return page;
 }
 
 static GtkWidget *build_tuning_page(AppState *app) {
-    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *page = make_page_root();
     gtk_box_append(GTK_BOX(page), make_page_heading("Tuning",
         "Run the registered RR quantum sweep (1-20) and MLFQ queue-count comparison on all standard workloads. The written selection rule is applied unchanged."));
     GtkWidget *button = gtk_button_new_with_label("Run RR and MLFQ studies");
@@ -1865,17 +1937,21 @@ static GtkWidget *build_tuning_page(AppState *app) {
     g_signal_connect(button, "clicked", G_CALLBACK(run_tuning_clicked), app);
     gtk_widget_set_halign(button, GTK_ALIGN_START);
     gtk_widget_set_margin_start(button, 16);
-    gtk_box_append(GTK_BOX(page), button);
+    GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_box_append(GTK_BOX(actions), button);
     app->tuning_status = gtk_label_new("Study outputs will be written to reports/.");
     gtk_label_set_xalign(GTK_LABEL(app->tuning_status), 0.0f);
     gtk_label_set_wrap(GTK_LABEL(app->tuning_status), TRUE);
     gtk_widget_set_margin_start(app->tuning_status, 16);
-    gtk_box_append(GTK_BOX(page), app->tuning_status);
+    gtk_box_append(GTK_BOX(actions), app->tuning_status);
+    add_surface_style(actions);
+    gtk_box_append(GTK_BOX(page), actions);
     app->tuning_picture = gtk_picture_new();
     app->tuning_mlfq_picture = gtk_picture_new();
     gtk_picture_set_can_shrink(GTK_PICTURE(app->tuning_picture), TRUE);
     gtk_picture_set_can_shrink(GTK_PICTURE(app->tuning_mlfq_picture), TRUE);
     GtkWidget *charts = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    add_surface_style(charts);
     gtk_box_append(GTK_BOX(charts), app->tuning_picture);
     gtk_box_append(GTK_BOX(charts), app->tuning_mlfq_picture);
     gtk_box_append(GTK_BOX(page), make_scroll(charts));
@@ -1883,10 +1959,11 @@ static GtkWidget *build_tuning_page(AppState *app) {
 }
 
 static GtkWidget *build_export_page(AppState *app) {
-    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *page = make_page_root();
     gtk_box_append(GTK_BOX(page), make_page_heading("Export",
         "Save raw simulator JSON, summary and per-process CSV tables, or PNG charts drawn by the shared Cairo renderer."));
     GtkWidget *exports = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    add_surface_style(exports);
     add_export_button(GTK_BOX(exports), "Raw JSON...", FILE_EXPORT_JSON, app);
     add_export_button(GTK_BOX(exports), "Algorithm summary CSV...", FILE_EXPORT_SUMMARY, app);
     add_export_button(GTK_BOX(exports), "Per-process CSV...", FILE_EXPORT_PROCESSES, app);
@@ -1917,6 +1994,7 @@ static void on_activate(GtkApplication *application, gpointer user_data) {
     }
     app->application = application;
     app->app_dir = find_app_directory();
+    install_app_styles();
     adw_style_manager_set_color_scheme(adw_style_manager_get_default(),
                                        ADW_COLOR_SCHEME_DEFAULT);
     app->window = adw_application_window_new(GTK_APPLICATION(application));
@@ -1946,6 +2024,7 @@ static void on_activate(GtkApplication *application, gpointer user_data) {
     gtk_stack_set_transition_type(GTK_STACK(app->stack), GTK_STACK_TRANSITION_TYPE_NONE);
     gtk_widget_set_vexpand(app->stack, TRUE);
     GtkWidget *sidebar = gtk_stack_sidebar_new();
+    gtk_widget_add_css_class(sidebar, "navigation-sidebar");
     gtk_stack_sidebar_set_stack(GTK_STACK_SIDEBAR(sidebar), GTK_STACK(app->stack));
     gtk_widget_set_size_request(sidebar, 170, -1);
     gtk_box_append(GTK_BOX(content), sidebar);
@@ -1954,13 +2033,20 @@ static void on_activate(GtkApplication *application, gpointer user_data) {
     gtk_widget_set_hexpand(app->stack, TRUE);
     gtk_box_append(GTK_BOX(content), app->stack);
 
-    gtk_stack_add_titled(GTK_STACK(app->stack), build_workload_page(app), "workload", "Workload");
-    gtk_stack_add_titled(GTK_STACK(app->stack), build_setup_page(app), "setup", "Setup");
-    gtk_stack_add_titled(GTK_STACK(app->stack), build_timeline_page(app), "timeline", "Timeline");
-    gtk_stack_add_titled(GTK_STACK(app->stack), build_process_page(app), "processes", "Processes");
-    gtk_stack_add_titled(GTK_STACK(app->stack), build_compare_page(app), "compare", "Compare");
-    gtk_stack_add_titled(GTK_STACK(app->stack), build_tuning_page(app), "tuning", "Tuning");
-    gtk_stack_add_titled(GTK_STACK(app->stack), build_export_page(app), "export", "Export");
+    add_stack_page(GTK_STACK(app->stack), build_workload_page(app), "workload",
+                   "Workload", "document-edit-symbolic");
+    add_stack_page(GTK_STACK(app->stack), build_setup_page(app), "setup",
+                   "Setup", "preferences-system-symbolic");
+    add_stack_page(GTK_STACK(app->stack), build_timeline_page(app), "timeline",
+                   "Timeline", "view-list-symbolic");
+    add_stack_page(GTK_STACK(app->stack), build_process_page(app), "processes",
+                   "Processes", "system-users-symbolic");
+    add_stack_page(GTK_STACK(app->stack), build_compare_page(app), "compare",
+                   "Compare", "view-grid-symbolic");
+    add_stack_page(GTK_STACK(app->stack), build_tuning_page(app), "tuning",
+                   "Tuning", "preferences-other-symbolic");
+    add_stack_page(GTK_STACK(app->stack), build_export_page(app), "export",
+                   "Export", "document-save-symbolic");
     gtk_box_append(GTK_BOX(root), content);
 
     app->status = gtk_label_new("Load a sample workload, edit it, then choose Setup > Run simulation.");
@@ -1969,6 +2055,7 @@ static void on_activate(GtkApplication *application, gpointer user_data) {
     gtk_widget_set_margin_end(app->status, 12);
     gtk_widget_set_margin_top(app->status, 6);
     gtk_widget_set_margin_bottom(app->status, 6);
+    gtk_widget_add_css_class(app->status, "status-strip");
     gtk_box_append(GTK_BOX(root), app->status);
 
     adw_application_window_set_content(ADW_APPLICATION_WINDOW(app->window), root);
