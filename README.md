@@ -20,6 +20,18 @@ sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev \
 
 ## Build and verify
 
+The project-local launcher resolves its own directory, checks dependencies, and
+keeps compiled outputs under `build/`:
+
+```sh
+./run.sh
+./run.sh --test
+./run.sh --clean
+./run.sh --cli -f workloads/hand_calc.txt --alg all --format text
+```
+
+The existing Makefile targets and root-level commands remain available:
+
 ```sh
 make
 make test
@@ -33,6 +45,9 @@ by Git and can be recreated any time. `make asan` and `make tsan` build the
 sanitizer variants. The GUI has a built-in `--smoke-test` option that opens the
 window, runs the hand-calculation sample through the real CLI asynchronously,
 parses the JSON, and exits; it is useful for CI/WSLg startup checks.
+`make test` also compares frozen aggregate and per-process CSV results for the
+CPU-bound, I/O-bound, and mixed workloads; only the nondeterministic OS PID
+column is excluded from those comparisons.
 
 ## Headless usage
 

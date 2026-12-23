@@ -36,18 +36,20 @@ TEST_HC_SRC   := $(COMMON_SRC) $(SCHED_SRC) tests/test_hand_calc.c
 TEST_INV_SRC  := $(COMMON_SRC) $(SCHED_SRC) tests/test_invariants.c
 TEST_CHART_SRC := common/common.c charts/chart.c tests/test_chart.c
 
-WORKGEN_BIN  := workgen/workgen
-WORKER_BIN   := worker
-SCHEDSIM_BIN := schedsim
-SCHEDGUI_BIN := schedsim-gui
-REPORT_BIN   := reportgen
+WORKGEN_BIN  := build/workgen/workgen
+WORKER_BIN   := build/worker
+SCHEDSIM_BIN := build/schedsim
+SCHEDGUI_BIN := build/schedsim-gui
+REPORT_BIN   := build/reportgen
+BASELINE_NAMES := cpu_bound io_bound mixed
 BUILD_REL    := build/rel
 BUILD_ASAN   := build/asan
 BUILD_TSAN   := build/tsan
 
-.PHONY: all asan tsan test test-workload test-ipc test-engine test-hand test-inv test-chart test-report workloads report clean
+.PHONY: all compat compat-workgen compat-worker compat-schedsim compat-schedgui compat-reportgen compat-assets
+.PHONY: asan tsan test test-workload test-ipc test-engine test-hand test-inv test-chart test-report test-baselines workloads report clean
 
-all: $(WORKGEN_BIN) $(WORKER_BIN) $(SCHEDSIM_BIN) $(SCHEDGUI_BIN) $(REPORT_BIN)
+all: $(WORKGEN_BIN) $(WORKER_BIN) $(SCHEDSIM_BIN) $(SCHEDGUI_BIN) $(REPORT_BIN) compat
 
 $(BUILD_REL):
 	mkdir -p $(BUILD_REL)
@@ -58,22 +60,49 @@ $(BUILD_ASAN):
 $(BUILD_TSAN):
 	mkdir -p $(BUILD_TSAN)
 
-$(WORKGEN_BIN): $(WORKGEN_SRC) | $(BUILD_REL)
+$(WORKGEN_BIN): $(WORKGEN_SRC)
+	mkdir -p $(dir $@)
 	$(CC) $(REL_CFLAGS) $(INC_CORE) -o $@ $(WORKGEN_SRC) $(LD_CORE)
 
-$(WORKER_BIN): $(WORKER_SRC) | $(BUILD_REL)
+$(WORKER_BIN): $(WORKER_SRC)
+	mkdir -p $(dir $@)
 	$(CC) $(REL_CFLAGS) $(INC_CORE) -o $@ $(WORKER_SRC) $(LD_CORE)
 
-$(SCHEDSIM_BIN): $(SCHEDSIM_SRC) | $(BUILD_REL)
+$(SCHEDSIM_BIN): $(SCHEDSIM_SRC)
+	mkdir -p $(dir $@)
 	$(CC) $(REL_CFLAGS) $(INC_CORE) -o $@ $(SCHEDSIM_SRC) $(LD_CORE)
 
-$(SCHEDGUI_BIN): $(GUI_SRC) $(SCHEDSIM_BIN) $(WORKER_BIN) | $(BUILD_REL)
+$(SCHEDGUI_BIN): $(GUI_SRC) $(SCHEDSIM_BIN) $(WORKER_BIN)
+	mkdir -p $(dir $@)
 	$(CC) $(REL_CFLAGS) $(INC_CORE) $(GUI_CFLAGS) -o $@ $(GUI_SRC) $(LD_CORE) $(GUI_LIBS)
 
-$(REPORT_BIN): $(REPORT_SRC) | $(BUILD_REL)
+$(REPORT_BIN): $(REPORT_SRC)
+	mkdir -p $(dir $@)
 	$(CC) $(REL_CFLAGS) $(INC_CORE) $(CHART_CFLAGS) $(FONTCONFIG_CFLAGS) -o $@ $(REPORT_SRC) $(LD_CORE) $(CHART_LIBS) $(FONTCONFIG_LIBS)
 
-report: $(REPORT_BIN) $(WORKER_BIN)
+compat: compat-workgen compat-worker compat-schedsim compat-schedgui compat-reportgen compat-assets
+
+compat-workgen: $(WORKGEN_BIN)
+	ln -sfn ../build/workgen/workgen workgen/workgen
+
+compat-worker: $(WORKER_BIN)
+	ln -sfn build/worker worker
+
+compat-schedsim: $(SCHEDSIM_BIN)
+	ln -sfn build/schedsim schedsim
+
+compat-schedgui: $(SCHEDGUI_BIN)
+	ln -sfn build/schedsim-gui schedsim-gui
+
+compat-reportgen: $(REPORT_BIN)
+	ln -sfn build/reportgen reportgen
+
+compat-assets:
+	mkdir -p build
+	if [ ! -e build/workloads ] && [ ! -L build/workloads ]; then ln -s ../workloads build/workloads; fi
+	if [ ! -e build/reports ] && [ ! -L build/reports ]; then ln -s ../reports build/reports; fi
+
+report: $(REPORT_BIN) compat-worker
 	./$(REPORT_BIN) --out-dir reports
 
 workloads: $(WORKGEN_BIN)
@@ -106,7 +135,7 @@ test-workload: $(BUILD_REL)/test_workload $(WORKGEN_BIN)
 	  cmp -s "$$t1" "$$t2"; \
 	  echo "[PASS] workgen determinism (same seed -> identical bytes)"'
 
-test-ipc: $(BUILD_REL)/test_ipc $(WORKER_BIN)
+test-ipc: $(BUILD_REL)/test_ipc compat-worker
 	./$(BUILD_REL)/test_ipc
 
 test-engine: $(BUILD_REL)/test_engine
@@ -121,10 +150,26 @@ test-inv: $(BUILD_REL)/test_invariants
 test-chart: $(BUILD_REL)/test_chart
 	./$(BUILD_REL)/test_chart
 
-test-report: $(REPORT_BIN) $(WORKER_BIN)
+test-report: $(REPORT_BIN) compat-worker
 	bash tests/test_report.sh ./$(REPORT_BIN)
 
-test: test-workload test-ipc test-engine test-hand test-inv test-chart test-report
+test-baselines: $(SCHEDSIM_BIN) $(WORKER_BIN)
+	@set -eu; \
+	for name in $(BASELINE_NAMES); do \
+	  ./$(SCHEDSIM_BIN) --file "workloads/$$name.txt" --format csv > "build/$$name.csv"; \
+	  if ! cmp -s "tests/baselines/$$name.csv" "build/$$name.csv"; then \
+	    diff -u "tests/baselines/$$name.csv" "build/$$name.csv" || true; exit 1; \
+	  fi; \
+	  ./$(SCHEDSIM_BIN) --file "workloads/$$name.txt" --format csv-procs > "build/$$name-processes.raw.csv"; \
+	  cut -d, -f1-2,4- "build/$$name-processes.raw.csv" > "build/$$name-processes.csv"; \
+	  if ! cmp -s "tests/baselines/$$name-processes.csv" "build/$$name-processes.csv"; then \
+	    diff -u "tests/baselines/$$name-processes.csv" "build/$$name-processes.csv" || true; exit 1; \
+	  fi; \
+	  printf '[PASS] baseline summaries and per-process metrics: %s\n' "$$name"; \
+	done; \
+	rm -f build/*-processes.raw.csv
+
+test: test-workload test-ipc test-engine test-hand test-inv test-chart test-report test-baselines
 
 asan: $(BUILD_ASAN)
 	$(CC) $(ASAN_CFLAGS) $(INC_CORE) -o $(BUILD_ASAN)/workgen $(WORKGEN_SRC) $(LD_CORE)
@@ -153,4 +198,5 @@ tsan: $(BUILD_TSAN)
 	$(CC) $(TSAN_CFLAGS) $(INC_CORE) $(CHART_CFLAGS) $(FONTCONFIG_CFLAGS) -o $(BUILD_TSAN)/reportgen $(REPORT_SRC) $(LD_CORE) $(CHART_LIBS) $(FONTCONFIG_LIBS)
 
 clean:
-	rm -rf build $(WORKGEN_BIN) schedsim worker schedsim-gui reportgen
+	rm -rf build
+	rm -f workgen/workgen schedsim worker schedsim-gui reportgen
