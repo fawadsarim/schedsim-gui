@@ -68,3 +68,10 @@ its source line number.
 Run `bash scripts/demo.sh` for the five-minute walkthrough. The report generator
 includes the RR/MLFQ selection rule and derives all tables and charts from the
 committed workloads and simulation engine.
+
+## Documentation
+
+- [Architecture and JSON schema](docs/ARCHITECTURE.md)
+- [Recorded design decisions](docs/DECISIONS.md)
+- [Independent hand calculation](docs/HAND_CALCULATION.md)
+- [Results summary and generated report](docs/REPORT.md)

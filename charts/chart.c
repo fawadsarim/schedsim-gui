@@ -54,6 +54,22 @@ static double grid_color_component(bool dark) {
     return dark ? 0.30 : 0.84;
 }
 
+static const char *gantt_algorithm_label(AlgId alg) {
+    switch (alg) {
+        case ALG_FCFS: return "FCFS";
+        case ALG_SJF_PRED: return "SJF predicted";
+        case ALG_SJF_ORACLE: return "SJF oracle";
+        case ALG_SRTF_PRED: return "SRTF pred.";
+        case ALG_SRTF_ORACLE: return "SRTF oracle";
+        case ALG_PRIO_NP: return "Priority NP";
+        case ALG_PRIO_P: return "Priority P";
+        case ALG_RR: return "Round Robin";
+        case ALG_MLFQ: return "MLFQ";
+        case ALG_COUNT: break;
+    }
+    return "Unknown";
+}
+
 static int32_t chart_min_time(const SimBatch *batch) {
     int32_t first = 0;
     if (batch->count == 0) {
@@ -125,7 +141,8 @@ void chart_draw_gantt(cairo_t *cr, const SimBatch *batch, double pixels_per_tick
     for (size_t a = 0; a < batch->count; a++) {
         const AlgResult *result = &batch->results[a];
         const double y = top + (double)a * row_height;
-        draw_text(cr, 8.0, y + 24.0, result->name, 12.0, false, true, ink);
+        draw_text(cr, 8.0, y + 24.0, gantt_algorithm_label(result->alg),
+                  12.0, false, true, ink);
 
         for (size_t i = 0; i < result->seg_count; i++) {
             const GanttSeg *segment = &result->segments[i];
